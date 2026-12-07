@@ -178,3 +178,34 @@ namespace TourFirmApp
         }
     }
 }
+
+using System.Windows;
+using TourFirmApp.Services;
+
+namespace TourFirmApp
+{
+    public partial class MainWindow : Window
+    {
+        private readonly AuthService _authService;
+
+        public MainWindow(AuthService authService)
+        {
+            InitializeComponent();
+
+            _authService = authService;
+            var user = _authService.CurrentUser!;
+
+            WelcomeText.Text = $"Добро пожаловать, {_authService.GetCurrentUserFullName()}!";
+            RoleText.Text = $"Ваша роль: {user.Role.Name}";
+        }
+
+        private void LogoutButton_Click(object sender, RoutedEventArgs e)
+        {
+            _authService.Logout();
+
+            AuthWindow auth = new AuthWindow();
+            auth.Show();
+            Close();
+        }
+    }
+}
