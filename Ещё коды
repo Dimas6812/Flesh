@@ -1,82 +1,3 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
-
-namespace TourFirmApp.ViewModels
-{
-    public class ViewModelBase : INotifyPropertyChanged
-    {
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        }
-
-        protected bool SetProperty<T>(ref T field, T value,
-            [CallerMemberName] string? propertyName = null)
-        {
-            if (Equals(field, value)) return false;
-            field = value;
-            OnPropertyChanged(propertyName);
-            return true;
-        }
-    }
-}
-
-using System.Linq;
-using Microsoft.EntityFrameworkCore;
-using TourFirmApp.DataBase;
-
-namespace TourFirmApp.Services
-{
-    public class AuthService
-    {
-        private readonly DBContext _context;
-        private User? _currentUser;
-
-        public AuthService(DBContext context)
-        {
-            _context = context;
-        }
-
-        public User? CurrentUser => _currentUser;
-
-        // Вход: ищем пользователя по логину и паролю из таблицы authentication
-        public bool Login(string login, string password)
-        {
-            _currentUser = _context.Users
-                .Include(u => u.Role)
-                .Include(u => u.Auth)
-                .FirstOrDefault(u => u.Auth.Login == login
-                                  && u.Auth.Password == password);
-
-            return _currentUser != null;
-        }
-
-        // Является ли пользователь администратором
-        public bool IsAdmin()
-        {
-            if (_currentUser == null) return false;
-
-            return _currentUser.Role.Name == "Administrator";
-        }
-
-        // ФИО текущего пользователя
-        public string GetCurrentUserFullName()
-        {
-            if (_currentUser == null) return "Не авторизован";
-
-            return $"{_currentUser.LastName} {_currentUser.FirstName} {_currentUser.MiddleName}".Trim();
-        }
-
-        // Завершение сеанса
-        public void Logout()
-        {
-            _currentUser = null;
-        }
-    }
-}
-
 <Window x:Class="TourFirmApp.AuthWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -149,7 +70,6 @@ namespace TourFirmApp
             GenerateCaptcha();
         }
 
-        // Генерация капчи из 4 символов
         private void GenerateCaptcha()
         {
             const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -162,7 +82,6 @@ namespace TourFirmApp
             CaptchaTextBox.Clear();
         }
 
-        // Блокировка формы после исчерпания попыток
         private void CheckBlock()
         {
             if (_failedAttempts >= MaxAttempts)
@@ -181,14 +100,12 @@ namespace TourFirmApp
         {
             try
             {
-                // Проверка на блокировку
                 if (_failedAttempts >= MaxAttempts)
                 {
                     CheckBlock();
                     return;
                 }
 
-                // Проверка на пустые поля
                 if (string.IsNullOrWhiteSpace(LoginTextBox.Text) ||
                     string.IsNullOrWhiteSpace(PasswordInput.Password))
                 {
@@ -202,7 +119,6 @@ namespace TourFirmApp
                     return;
                 }
 
-                // Проверка капчи
                 if (string.IsNullOrWhiteSpace(CaptchaTextBox.Text) ||
                     !CaptchaTextBox.Text.Trim().Equals(_currentCaptcha,
                         StringComparison.OrdinalIgnoreCase))
@@ -214,7 +130,6 @@ namespace TourFirmApp
                     return;
                 }
 
-                // Попытка авторизации
                 bool isLoggedIn = _authService.Login(LoginTextBox.Text.Trim(),
                                                      PasswordInput.Password);
 
@@ -226,12 +141,8 @@ namespace TourFirmApp
                     MessageBox.Show($"Добро пожаловать, {fullName}!", "Приветствие",
                         MessageBoxButton.OK, MessageBoxImage.Information);
 
-                    // Пока для всех ролей открывается MainWindow.
-                    // Позже для администратора можно открыть отдельное окно:
-                    // if (_authService.IsAdmin()) { new AdminWindow().Show(); }
                     var main = new MainWindow(_authService.CurrentUser!);
                     main.Show();
-
                     Close();
                 }
                 else
