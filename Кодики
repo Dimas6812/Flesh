@@ -690,3 +690,44 @@ namespace TourFirmApp
         {
             MainFrame.Navigate(new UsersPage(_authService.CurrentUser!.UserId));
         }
+
+<GridView>
+    <GridViewColumn Header="ID" Width="35"
+                    DisplayMemberBinding="{Binding UserId}"/>
+    <GridViewColumn Header="Фамилия" Width="90"
+                    DisplayMemberBinding="{Binding LastName}"/>
+    <GridViewColumn Header="Имя" Width="80"
+                    DisplayMemberBinding="{Binding FirstName}"/>
+    <GridViewColumn Header="Отчество" Width="90"
+                    DisplayMemberBinding="{Binding MiddleName}"/>
+    <GridViewColumn Header="Телефон" Width="125"
+                    DisplayMemberBinding="{Binding Phone}"/>
+    <GridViewColumn Header="Email" Width="150"
+                    DisplayMemberBinding="{Binding Email}"/>
+    <GridViewColumn Header="Организация" Width="110"
+                    DisplayMemberBinding="{Binding Organization}"/>
+    <GridViewColumn Header="Логин" Width="80"
+                    DisplayMemberBinding="{Binding Auth.Login}"/>
+    <GridViewColumn Header="Роль" Width="110"
+                    DisplayMemberBinding="{Binding Role.Name}"/>
+    <GridViewColumn Header="Создан" Width="85"
+                    DisplayMemberBinding="{Binding CreatedAt, StringFormat=dd.MM.yyyy}"/>
+    <GridViewColumn Header="Статус" Width="115">
+        <GridViewColumn.CellTemplate>
+            <DataTemplate>
+                <TextBlock x:Name="StatusText" Text="Свободен"
+                           Foreground="{StaticResource SuccessBrush}"/>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsBlocked}" Value="True">
+                        <Setter TargetName="StatusText" Property="Text" Value="Заблокирован"/>
+                        <Setter TargetName="StatusText" Property="Foreground"
+                                Value="{StaticResource ErrorBrush}"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+        </GridViewColumn.CellTemplate>
+    </GridViewColumn>
+</GridView>
+
+if (!string.IsNullOrWhiteSpace(PasswordTextBox.Text))
+    _user.Auth.Password = PasswordTextBox.Text.Trim();
