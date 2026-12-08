@@ -1,0 +1,692 @@
+        public bool Login(string login, string password)
+        {
+            _currentUser = _context.Users
+                .Include(u => u.Role)
+                .Include(u => u.Auth)
+                .FirstOrDefault(u => u.Auth.Login == login
+                                  && u.Auth.Password == password);
+
+            if (_currentUser == null) return false;
+
+            if (_currentUser.IsBlocked)
+            {
+                _currentUser = null;
+                throw new Exception("Пользователь заблокирован. Обратитесь к администратору.");
+            }
+
+            return true;
+        }
+
+<Page x:Class="TourFirmApp.Pages.UsersPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Title="Пользователи">
+    <Grid Margin="24">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="260"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Список пользователей -->
+        <Border Grid.Column="0" Background="White" CornerRadius="8" Padding="16"
+                Margin="0,0,16,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Text="Список пользователей" FontSize="18"
+                           Style="{StaticResource TitleTextStyle}" Margin="0,0,0,12"/>
+
+                <ListView x:Name="UsersListView" Grid.Row="1" SelectionMode="Single"
+                          SelectionChanged="UsersListView_SelectionChanged">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="ID" Width="35"
+                                            DisplayMemberBinding="{Binding UserId}"/>
+                            <GridViewColumn Header="Фамилия" Width="90"
+                                            DisplayMemberBinding="{Binding LastName}"/>
+                            <GridViewColumn Header="Имя" Width="80"
+                                            DisplayMemberBinding="{Binding FirstName}"/>
+                            <GridViewColumn Header="Отчество" Width="90"
+                                            DisplayMemberBinding="{Binding MiddleName}"/>
+                            <GridViewColumn Header="Email" Width="140"
+                                            DisplayMemberBinding="{Binding Email}"/>
+                            <GridViewColumn Header="Логин" Width="70"
+                                            DisplayMemberBinding="{Binding Auth.Login}"/>
+                            <GridViewColumn Header="Пароль" Width="70"
+                                            DisplayMemberBinding="{Binding Auth.Password}"/>
+                            <GridViewColumn Header="Роль" Width="110"
+                                            DisplayMemberBinding="{Binding Role.Name}"/>
+                            <GridViewColumn Header="Блокировка" Width="80"
+                                            DisplayMemberBinding="{Binding IsBlocked}"/>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </Grid>
+        </Border>
+
+        <!-- Управление пользователями -->
+        <Border Grid.Column="1" Background="White" CornerRadius="8" Padding="16">
+            <StackPanel>
+                <TextBlock Text="Управление пользователями" FontSize="18"
+                           Style="{StaticResource TitleTextStyle}" Margin="0,0,0,16"/>
+
+                <TextBlock Text="Выбранный пользователь" FontWeight="Bold"
+                           Style="{StaticResource BodyTextStyle}"/>
+                <TextBlock x:Name="SelectedUserTextBlock" Text="Не выбран"
+                           Style="{StaticResource BodyTextStyle}" Margin="0,4,0,16"/>
+
+                <Button x:Name="EditUserButton" Content="Редактирование"
+                        Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,0,10"
+                        Click="EditUserButton_Click"/>
+                <Button x:Name="DeleteUserButton" Content="Удалить"
+                        Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,0,10"
+                        Click="DeleteUserButton_Click"/>
+                <Button x:Name="BlockUserButton" Content="Блокировка"
+                        Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,0,10"
+                        Click="BlockUserButton_Click"/>
+                <Button x:Name="UnblockUserButton" Content="Снять блокировку"
+                        Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,0,30"
+                        Click="UnblockUserButton_Click"/>
+                <Button x:Name="AddUserButton" Content="Добавить пользователя"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Click="AddUserButton_Click"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Page>
+
+using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.EntityFrameworkCore;
+using TourFirmApp.DataBase;
+
+namespace TourFirmApp.Pages
+{
+    public partial class UsersPage : Page
+    {
+        private readonly DBContext _context;
+        private readonly int _currentUserId;
+        private ObservableCollection<User> _users = new ObservableCollection<User>();
+        private User? _selectedUser;
+
+        public UsersPage(int currentUserId)
+        {
+            InitializeComponent();
+
+            _context = new DBContext();
+            _currentUserId = currentUserId;
+
+            LoadUsers();
+        }
+
+        // Выгрузка списка пользователей из базы данных
+        private void LoadUsers()
+        {
+            try
+            {
+                var usersList = _context.Users
+                    .Include(u => u.Auth)
+                    .Include(u => u.Role)
+                    .OrderBy(u => u.UserId)
+                    .ToList();
+
+                _users = new ObservableCollection<User>(usersList);
+                UsersListView.ItemsSource = _users;
+
+                _selectedUser = null;
+                UpdateSelectedUserDisplay();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка загрузки пользователей: {ex.Message}", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        // После ошибки сохранения сбрасываем несохранённые изменения и обновляем список
+        private void ReloadAfterError()
+        {
+            _context.ChangeTracker.Clear();
+            LoadUsers();
+        }
+
+        private void UpdateSelectedUserDisplay()
+        {
+            if (_selectedUser != null)
+            {
+                SelectedUserTextBlock.Text = $"{_selectedUser.LastName} {_selectedUser.FirstName}";
+                SelectedUserTextBlock.Foreground = (Brush)FindResource("TextBrush");
+            }
+            else
+            {
+                SelectedUserTextBlock.Text = "Не выбран";
+                SelectedUserTextBlock.Foreground = (Brush)FindResource("TextSecondaryBrush");
+            }
+        }
+
+        private void UsersListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            _selectedUser = UsersListView.SelectedItem as User;
+            UpdateSelectedUserDisplay();
+        }
+
+        // Редактирование
+        private void EditUserButton_Click(object sender, RoutedEventArgs e)
+        {
+            var user = _selectedUser;
+            if (user == null)
+            {
+                MessageBox.Show("Выберите пользователя для редактирования", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                var editWindow = new EditorWindow(_context, user)
+                {
+                    Owner = Window.GetWindow(this)
+                };
+
+                if (editWindow.ShowDialog() == true)
+                {
+                    LoadUsers();
+                    MessageBox.Show("Данные пользователя обновлены", "Успех",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка при редактировании: {ex.Message}", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        // Удаление
+        private void DeleteUserButton_Click(object sender, RoutedEventArgs e)
+        {
+            var user = _selectedUser;
+            if (user == null)
+            {
+                MessageBox.Show("Выберите пользователя для удаления", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (user.UserId == _currentUserId)
+            {
+                MessageBox.Show("Нельзя удалить собственную учётную запись", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var result = MessageBox.Show(
+                $"Удалить пользователя {user.LastName} {user.FirstName}?\n\n" +
+                "Внимание! Это действие необратимо.",
+                "Подтверждение удаления", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+            if (result == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    var auth = _context.Authentications
+                        .FirstOrDefault(a => a.AuthId == user.AuthId);
+
+                    _context.Users.Remove(user);
+                    if (auth != null)
+                        _context.Authentications.Remove(auth);
+
+                    _context.SaveChanges();
+                    LoadUsers();
+
+                    MessageBox.Show("Пользователь успешно удалён", "Успех",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (DbUpdateException)
+                {
+                    ReloadAfterError();
+                    MessageBox.Show(
+                        "Нельзя удалить пользователя: с ним связаны заявки, отчёты или другие записи.\n" +
+                        "Заблокируйте пользователя вместо удаления.",
+                        "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                catch (Exception ex)
+                {
+                    ReloadAfterError();
+                    MessageBox.Show($"Ошибка при удалении: {ex.Message}", "Ошибка",
+                        MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
+        // Блокировка
+        private void BlockUserButton_Click(object sender, RoutedEventArgs e)
+        {
+            var user = _selectedUser;
+            if (user == null)
+            {
+                MessageBox.Show("Выберите пользователя для блокировки", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (user.UserId == _currentUserId)
+            {
+                MessageBox.Show("Нельзя заблокировать собственную учётную запись", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (user.IsBlocked)
+            {
+                MessageBox.Show("Пользователь уже заблокирован", "Информация",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var result = MessageBox.Show(
+                $"Заблокировать пользователя {user.LastName} {user.FirstName}?",
+                "Подтверждение блокировки", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+            if (result == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    user.IsBlocked = true;
+                    _context.SaveChanges();
+                    LoadUsers();
+
+                    MessageBox.Show("Пользователь заблокирован", "Успех",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    ReloadAfterError();
+                    MessageBox.Show($"Ошибка при блокировке: {ex.Message}", "Ошибка",
+                        MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
+        // Снятие блокировки
+        private void UnblockUserButton_Click(object sender, RoutedEventArgs e)
+        {
+            var user = _selectedUser;
+            if (user == null)
+            {
+                MessageBox.Show("Выберите пользователя для разблокировки", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!user.IsBlocked)
+            {
+                MessageBox.Show("Пользователь не заблокирован", "Информация",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var result = MessageBox.Show(
+                $"Снять блокировку с пользователя {user.LastName} {user.FirstName}?",
+                "Подтверждение разблокировки", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+            if (result == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    user.IsBlocked = false;
+                    _context.SaveChanges();
+                    LoadUsers();
+
+                    MessageBox.Show("Блокировка снята", "Успех",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    ReloadAfterError();
+                    MessageBox.Show($"Ошибка при разблокировке: {ex.Message}", "Ошибка",
+                        MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
+        // Добавление
+        private void AddUserButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var addWindow = new AddingWindow(_context)
+                {
+                    Owner = Window.GetWindow(this)
+                };
+
+                if (addWindow.ShowDialog() == true)
+                {
+                    LoadUsers();
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка при открытии формы добавления: {ex.Message}", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+    }
+}
+
+<Window x:Class="TourFirmApp.AddingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Добавить пользователя" Height="620" Width="440"
+        Icon="/Resources/Icons/icon.ico"
+        Style="{StaticResource AppWindowStyle}"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
+    <StackPanel Margin="32,20">
+        <TextBlock Text="Добавить пользователя" Style="{StaticResource TitleTextStyle}"
+                   HorizontalAlignment="Center" Margin="0,0,0,20"/>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="100"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="Фамилия:" VerticalAlignment="Center"
+                       Style="{StaticResource BodyTextStyle}"/>
+            <TextBox x:Name="LastNameTextBox" Grid.Row="0" Grid.Column="1"
+                     Style="{StaticResource InputTextBoxStyle}" Margin="0,0,0,12"/>
+
+            <TextBlock Grid.Row="1" Text="Имя:" VerticalAlignment="Center"
+                       Style="{StaticResource BodyTextStyle}"/>
+            <TextBox x:Name="FirstNameTextBox" Grid.Row="1" Grid.Column="1"
+                     Style="{StaticResource InputTextBoxStyle}" Margin="0,0,0,12"/>
+
+            <TextBlock Grid.Row="2" Text="Отчество:" VerticalAlignment="Center"
+                       Style="{StaticResource BodyTextStyle}"/>
+            <TextBox x:Name="MiddleNameTextBox" Grid.Row="2" Grid.Column="1"
+                     Style="{StaticResource InputTextBoxStyle}" Margin="0,0,0,12"/>
+
+            <TextBlock Grid.Row="3" Text="Email:" VerticalAlignment="Center"
+                       Style="{StaticResource BodyTextStyle}"/>
+            <TextBox x:Name="EmailTextBox" Grid.Row="3" Grid.Column="1"
+                     Style="{StaticResource InputTextBoxStyle}" Margin="0,0,0,12"/>
+
+            <TextBlock Grid.Row="4" Text="Логин:" VerticalAlignment="Center"
+                       Style="{StaticResource BodyTextStyle}"/>
+            <TextBox x:Name="LoginTextBox" Grid.Row="4" Grid.Column="1"
+                     Style="{StaticResource InputTextBoxStyle}" Margin="0,0,0,12"/>
+
+            <TextBlock Grid.Row="5" Text="Пароль:" VerticalAlignment="Center"
+                       Style="{StaticResource BodyTextStyle}"/>
+            <TextBox x:Name="PasswordTextBox" Grid.Row="5" Grid.Column="1"
+                     Style="{StaticResource InputTextBoxStyle}" Margin="0,0,0,12"/>
+
+            <TextBlock Grid.Row="6" Text="Роль:" VerticalAlignment="Center"
+                       Style="{StaticResource BodyTextStyle}"/>
+            <ComboBox x:Name="RoleComboBox" Grid.Row="6" Grid.Column="1"
+                      Height="36" FontSize="14" VerticalContentAlignment="Center"
+                      DisplayMemberPath="Name" SelectedValuePath="RoleId"
+                      Margin="0,0,0,12"/>
+        </Grid>
+
+        <Button Content="Добавить пользователя"
+                Style="{StaticResource PrimaryButtonStyle}" Margin="0,20,0,10"
+                Click="CreateButton_Click"/>
+        <Button Content="Отменить" Style="{StaticResource PrimaryButtonStyle}"
+                Click="CancelButton_Click"/>
+    </StackPanel>
+</Window>
+
+using System;
+using System.Linq;
+using System.Windows;
+using Microsoft.EntityFrameworkCore;
+using TourFirmApp.DataBase;
+
+namespace TourFirmApp
+{
+    public partial class AddingWindow : Window
+    {
+        private readonly DBContext _context;
+
+        public AddingWindow(DBContext context)
+        {
+            InitializeComponent();
+
+            _context = context;
+            LoadRoles();
+        }
+
+        // Список ролей из базы данных
+        private void LoadRoles()
+        {
+            RoleComboBox.ItemsSource = _context.Roles1
+                .AsNoTracking()
+                .OrderBy(r => r.RoleId)
+                .ToList();
+        }
+
+        // Проверка обязательных полей
+        private bool ValidateInput()
+        {
+            if (string.IsNullOrWhiteSpace(LastNameTextBox.Text) ||
+                string.IsNullOrWhiteSpace(FirstNameTextBox.Text) ||
+                string.IsNullOrWhiteSpace(LoginTextBox.Text) ||
+                string.IsNullOrWhiteSpace(PasswordTextBox.Text) ||
+                RoleComboBox.SelectedValue == null)
+            {
+                MessageBox.Show("Заполните обязательные поля: фамилия, имя, логин, пароль и роль",
+                    "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(EmailTextBox.Text) &&
+                !EmailTextBox.Text.Contains('@'))
+            {
+                MessageBox.Show("Введите корректный адрес электронной почты",
+                    "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
+            return true;
+        }
+
+        // Проверка: есть ли уже такой логин
+        private bool IsLoginExists(string login)
+        {
+            return _context.Authentications.Any(a => a.Login == login);
+        }
+
+        private void CreateButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!ValidateInput()) return;
+
+            string login = LoginTextBox.Text.Trim();
+
+            try
+            {
+                if (IsLoginExists(login))
+                {
+                    MessageBox.Show("Пользователь с таким логином уже существует",
+                        "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var auth = new Authentication
+                {
+                    Login = login,
+                    Password = PasswordTextBox.Text.Trim()
+                };
+
+                var user = new User
+                {
+                    LastName = LastNameTextBox.Text.Trim(),
+                    FirstName = FirstNameTextBox.Text.Trim(),
+                    MiddleName = string.IsNullOrWhiteSpace(MiddleNameTextBox.Text)
+                        ? null : MiddleNameTextBox.Text.Trim(),
+                    Email = string.IsNullOrWhiteSpace(EmailTextBox.Text)
+                        ? null : EmailTextBox.Text.Trim(),
+                    RoleId = (int)RoleComboBox.SelectedValue,
+                    Auth = auth
+                };
+
+                // Вместе с пользователем автоматически добавится запись авторизации
+                _context.Users.Add(user);
+                _context.SaveChanges();
+
+                MessageBox.Show("Пользователь успешно добавлен", "Успех",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+
+                DialogResult = true;
+            }
+            catch (Exception ex)
+            {
+                _context.ChangeTracker.Clear();
+                MessageBox.Show($"Ошибка при добавлении: {ex.Message}", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        {
+            DialogResult = false;
+        }
+    }
+}
+
+using System;
+using System.Linq;
+using System.Windows;
+using Microsoft.EntityFrameworkCore;
+using TourFirmApp.DataBase;
+
+namespace TourFirmApp
+{
+    public partial class EditorWindow : Window
+    {
+        private readonly DBContext _context;
+        private readonly User _user;
+
+        public EditorWindow(DBContext context, User user)
+        {
+            InitializeComponent();
+
+            _context = context;
+            _user = user;
+
+            LoadRoles();
+            FillFields();
+        }
+
+        private void LoadRoles()
+        {
+            RoleComboBox.ItemsSource = _context.Roles1
+                .AsNoTracking()
+                .OrderBy(r => r.RoleId)
+                .ToList();
+        }
+
+        // Заполняем поля текущими данными пользователя
+        private void FillFields()
+        {
+            LastNameTextBox.Text = _user.LastName;
+            FirstNameTextBox.Text = _user.FirstName;
+            MiddleNameTextBox.Text = _user.MiddleName;
+            EmailTextBox.Text = _user.Email;
+            LoginTextBox.Text = _user.Auth.Login;
+            PasswordTextBox.Text = _user.Auth.Password;
+            RoleComboBox.SelectedValue = _user.RoleId;
+        }
+
+        private bool ValidateInput()
+        {
+            if (string.IsNullOrWhiteSpace(LastNameTextBox.Text) ||
+                string.IsNullOrWhiteSpace(FirstNameTextBox.Text) ||
+                string.IsNullOrWhiteSpace(LoginTextBox.Text) ||
+                string.IsNullOrWhiteSpace(PasswordTextBox.Text) ||
+                RoleComboBox.SelectedValue == null)
+            {
+                MessageBox.Show("Заполните обязательные поля: фамилия, имя, логин, пароль и роль",
+                    "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(EmailTextBox.Text) &&
+                !EmailTextBox.Text.Contains('@'))
+            {
+                MessageBox.Show("Введите корректный адрес электронной почты",
+                    "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
+            return true;
+        }
+
+        private void SaveButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!ValidateInput()) return;
+
+            string login = LoginTextBox.Text.Trim();
+
+            try
+            {
+                // Логин должен быть уникальным среди других пользователей
+                bool loginBusy = _context.Authentications
+                    .Any(a => a.Login == login && a.AuthId != _user.AuthId);
+
+                if (loginBusy)
+                {
+                    MessageBox.Show("Пользователь с таким логином уже существует",
+                        "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                _user.LastName = LastNameTextBox.Text.Trim();
+                _user.FirstName = FirstNameTextBox.Text.Trim();
+                _user.MiddleName = string.IsNullOrWhiteSpace(MiddleNameTextBox.Text)
+                    ? null : MiddleNameTextBox.Text.Trim();
+                _user.Email = string.IsNullOrWhiteSpace(EmailTextBox.Text)
+                    ? null : EmailTextBox.Text.Trim();
+                _user.RoleId = (int)RoleComboBox.SelectedValue;
+                _user.Auth.Login = login;
+                _user.Auth.Password = PasswordTextBox.Text.Trim();
+
+                _context.SaveChanges();
+
+                DialogResult = true;
+            }
+            catch (Exception ex)
+            {
+                _context.ChangeTracker.Clear();
+                MessageBox.Show($"Ошибка при сохранении: {ex.Message}", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        {
+            DialogResult = false;
+        }
+    }
+}
+
+        private void UsersButton_Click(object sender, RoutedEventArgs e)
+        {
+            MainFrame.Navigate(new UsersPage(_authService.CurrentUser!.UserId));
+        }
